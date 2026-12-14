@@ -15,15 +15,18 @@
  */
 package org.springframework.web.servlet.resource;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.mock.web.test.MockHttpServletRequest;
@@ -170,6 +173,54 @@ public class PathResourceResolverTests {
 		assertThat(location.getSavedRelativePath()).isEqualTo("%C3%84%20%3B%C3%A4.txt");
 	}
 
+	@Test
+	public void resolveResourceChecksExistsBeforeReadable() {
+		AtomicBoolean existsCalled = new AtomicBoolean();
+		AtomicBoolean canReadCalled = new AtomicBoolean();
+		File file = new File("/dev/my.txt") {
+			@Override
+			public boolean exists() {
+				existsCalled.set(true);
+				return false;
+			}
+			@Override
+			public boolean canRead() {
+				canReadCalled.set(true);
+				return false;
+			}
+		};
+		Resource location = new TestFileSystemResource("/dev/", file);
+		Resource actual = this.resolver.resolveResource(null, "my.txt", Collections.singletonList(location), null);
+
+		assertThat(actual).isNull();
+		assertThat(existsCalled).isTrue();
+		assertThat(canReadCalled).isFalse();
+	}
+
+	@Test
+	public void resolveResourceChecksReadableAfterExists() {
+		AtomicBoolean existsCalled = new AtomicBoolean();
+		AtomicBoolean canReadCalled = new AtomicBoolean();
+		File file = new File("/dev/my.txt") {
+			@Override
+			public boolean exists() {
+				existsCalled.set(true);
+				return true;
+			}
+			@Override
+			public boolean canRead() {
+				canReadCalled.set(true);
+				return false;
+			}
+		};
+		Resource location = new TestFileSystemResource("/dev/", file);
+		Resource actual = this.resolver.resolveResource(null, "my.txt", Collections.singletonList(location), null);
+
+		assertThat(actual).isNull();
+		assertThat(existsCalled).isTrue();
+		assertThat(canReadCalled).isTrue();
+	}
+
 	private Resource getResource(String filePath) {
 		return new ClassPathResource("test/" + filePath, getClass());
 	}
@@ -193,6 +244,24 @@ public class PathResourceResolverTests {
 		public Resource createRelative(String relativePath) throws MalformedURLException {
 			this.relativePath = relativePath;
 			return this;
+		}
+	}
+
+
+	private static class TestFileSystemResource extends FileSystemResource {
+
+		private final File relativeFile;
+
+
+		public TestFileSystemResource(String path, File relativeFile) {
+			super(path);
+			this.relativeFile = relativeFile;
+		}
+
+
+		@Override
+		public Resource createRelative(String relativePath) {
+			return new FileSystemResource(this.relativeFile);
 		}
 	}
 
